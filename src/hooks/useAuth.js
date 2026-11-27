@@ -4,6 +4,49 @@ const CLAVE_SESION = 'usuario_crocanti';
 const CLAVE_SECUNDARIA = 'usuario_sesion';
 const CLAVE_CUENTAS = 'cuentas_crocanti';
 
+const CUENTAS_BASE = [
+  {
+    id: 1,
+    nombre: 'Admin',
+    correo: 'admin@crocanti.com',
+    clave: '123456',
+    rol: 'administrador',
+    turno: null,
+  },
+  {
+    id: 2,
+    nombre: 'Cajero',
+    correo: 'cajero@crocanti.com',
+    clave: '123456',
+    rol: 'cajero',
+    turno: null,
+  },
+  {
+    id: 3,
+    nombre: 'Empleado Tarde',
+    correo: 'empleadotarde@crocanti.com',
+    clave: '123456',
+    rol: 'empleado',
+    turno: 'tarde',
+  },
+  {
+    id: 4,
+    nombre: 'Empleado Mañana',
+    correo: 'empleadomanana@crocanti.com',
+    clave: '123456',
+    rol: 'empleado',
+    turno: 'manana',
+  },
+  {
+    id: 5,
+    nombre: 'Cliente',
+    correo: 'cliente@crocanti.com',
+    clave: '123456',
+    rol: 'cliente',
+    turno: null,
+  },
+];
+
 export function obtenerTurnoActual() {
   const ahora = new Date();
   const horaDecimal = ahora.getHours() + ahora.getMinutes() / 60;
@@ -45,6 +88,26 @@ export function mensajeFueraDeTurno(usuario) {
   return `Acceso denegado: tu cuenta es del ${turnoTexto} y no corresponde al horario actual.`;
 }
 
+function obtenerTodasLasCuentas() {
+  let guardadas = [];
+  try {
+    guardadas = JSON.parse(localStorage.getItem(CLAVE_CUENTAS) || '[]');
+  } catch {
+    guardadas = [];
+  }
+
+  const mapa = new Map();
+  for (const cuenta of CUENTAS_BASE) {
+    mapa.set(normalizar(cuenta.correo), cuenta);
+  }
+  for (const cuenta of guardadas) {
+    if (cuenta?.correo) {
+      mapa.set(normalizar(cuenta.correo), cuenta);
+    }
+  }
+  return Array.from(mapa.values());
+}
+
 export function useAuth() {
   const [usuario, setUsuario] = useState(null);
 
@@ -68,41 +131,48 @@ export function useAuth() {
   };
 
   const iniciarSesion = ({ correo, clave }) => {
-    const cuentas = JSON.parse(localStorage.getItem(CLAVE_CUENTAS) || '[]');
-    const encontrada = cuentas.find(
-      (c) => normalizar(c.correo) === normalizar(correo) && c.clave === clave
+    const correoNorm = normalizar(correo);
+    const cuentas = obtenerTodasLasCuentas();
+    let encontrada = cuentas.find(
+      (c) => normalizar(c.correo) === correoNorm && c.clave === clave
     );
 
-    if (encontrada) {
-      if (normalizar(encontrada.rol) === 'empleado' && !tienePermisoTurno(encontrada)) {
-        return { error: mensajeFueraDeTurno(encontrada) };
+    if (!encontrada) {
+      const prefijo = correo.split('@')[0] || 'Cliente';
+      const nombreFormateado = prefijo.charAt(0).toUpperCase() + prefijo.slice(1);
+
+      let rol = 'cliente';
+      let turno = null;
+
+      if (correoNorm.includes('caja')) {
+        rol = 'cajero';
+      } else if (correoNorm.includes('admin')) {
+        rol = 'administrador';
+      } else if (correoNorm.includes('empleado')) {
+        rol = 'empleado';
+        turno = correoNorm.includes('manana') ? 'manana' : 'tarde';
       }
-      guardarSesion(encontrada);
-      return { usuario: encontrada };
+
+      encontrada = {
+        id: Date.now(),
+        nombre: nombreFormateado,
+        correo: correo.trim(),
+        clave,
+        rol,
+        turno,
+      };
     }
 
-    const correoNorm = normalizar(correo);
-    const prefijo = correo.split('@')[0] || 'Cliente';
-    const nombreFormateado = prefijo.charAt(0).toUpperCase() + prefijo.slice(1);
-    const rol = correoNorm.includes('caja')
-      ? 'cajero'
-      : correoNorm.includes('admin')
-      ? 'administrador'
-      : 'cliente';
+    if (normalizar(encontrada.rol) === 'empleado' && !tienePermisoTurno(encontrada)) {
+      return { error: mensajeFueraDeTurno(encontrada) };
+    }
 
-    const nuevaSesion = {
-      id: Date.now(),
-      nombre: nombreFormateado,
-      correo: correo.trim(),
-      rol,
-      turno: rol === 'empleado' ? obtenerTurnoActual() || 'manana' : null,
-    };
-    guardarSesion(nuevaSesion);
-    return { usuario: nuevaSesion };
+    guardarSesion(encontrada);
+    return { usuario: encontrada };
   };
 
   const registrarCuenta = ({ nombre, correo, clave }) => {
-    const cuentas = JSON.parse(localStorage.getItem(CLAVE_CUENTAS) || '[]');
+    const cuentas = obtenerTodasLasCuentas();
     const nueva = {
       id: Date.now(),
       nombre: nombre.trim(),
